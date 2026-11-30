@@ -1,0 +1,23 @@
+{
+  "name": "sb-manager-docs",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "scripts": {
+    "docs:dev": "vitepress dev docs --host 127.0.0.1",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs --host 127.0.0.1",
+    "docs:check": "node scripts/check-docs.mjs"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4",
+    "markdown-it": "14.3.3"
+  },
+  "overrides": {
+    "vitepress": {
+      "vite": "6.4.6"
+    }
+  }
+}
