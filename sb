@@ -20,7 +20,7 @@ LIB_DIR=${SB_LIB_DIR:-/usr/local/lib/sb-manager}
 . "$LIB_DIR/migrate.sh"
 . "$LIB_DIR/forward.sh"
 
-VERSION=3.3.23
+VERSION=3.3.24
 
 ui_interactive_terminal() {
   [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]
@@ -162,8 +162,9 @@ Maintenance:
   sb uninstall [--purge] [--remove-core] [--yes]
 
 Port forwarding:
-  sb forward add [options]
-  sb forward change NAME [--listen-port PORT] [--target-host HOST]
+  sb forward add [--listen-address 0.0.0.0|::|IPv6] [options]
+  sb forward change NAME [--listen-address ADDRESS] [--listen-port PORT]
+                         [--target-host IPv4_OR_DDNS]
                          [--target-port PORT] [--protocol tcp|udp|both]
   sb forward list | sync | enable NAME | disable NAME | delete NAME
   sb forward delete-all [--yes]
@@ -756,7 +757,7 @@ interactive_select_forward() {
   menu_forward_index=1
   for menu_forward_name in $menu_forward_names; do
     menu_forward_file=$(forward_config_file "$menu_forward_name")
-    menu_forward_listen=$(jq -r '.listen_port' "$menu_forward_file")
+    menu_forward_listen="$(format_uri_host "$(jq -r '.listen_address // "0.0.0.0"' "$menu_forward_file")"):$(jq -r '.listen_port' "$menu_forward_file")"
     menu_forward_target=$(jq -r '.target.host+":"+(.target.port|tostring)' "$menu_forward_file")
     menu_forward_protocol=$(jq -r '.protocols|join("+")' "$menu_forward_file")
     printf '%s) %s  [%s]  %s -> %s\n' "$menu_forward_index" "$menu_forward_name" "$menu_forward_protocol" "$menu_forward_listen" "$menu_forward_target"
@@ -784,11 +785,12 @@ interactive_forward_menu() {
     case "$forward_choice" in
       1)
         printf '规则名称（留空自动生成）: '; read -r forward_name
+        printf '监听地址（回车 IPv4 0.0.0.0；IPv6 输入 :: 或本机 IPv6）: '; read -r forward_address
         printf '本机内部监听端口: '; read -r forward_listen
-        printf '目标域名或 IPv4: '; read -r forward_host
+        printf '落地 IPv4 或 DDNS 域名（A 记录）: '; read -r forward_host
         printf '目标端口（留空与本机端口相同）: '; read -r forward_target
         printf '协议 tcp/udp/both（留空默认 both）: '; read -r forward_protocol
-        set -- --listen-port "$forward_listen" --target-host "$forward_host" --protocol "${forward_protocol:-both}"
+        set -- --listen-address "${forward_address:-0.0.0.0}" --listen-port "$forward_listen" --target-host "$forward_host" --protocol "${forward_protocol:-both}"
         [ -z "$forward_name" ] || set -- "$@" --name "$forward_name"
         [ -z "$forward_target" ] || set -- "$@" --target-port "$forward_target"
         command_forward add "$@"
@@ -797,16 +799,19 @@ interactive_forward_menu() {
       3)
         if interactive_select_forward; then
           forward_edit_file=$(forward_config_file "$menu_selected_forward")
+          forward_edit_address=$(jq -r '.listen_address // "0.0.0.0"' "$forward_edit_file")
           forward_edit_listen=$(jq -r '.listen_port' "$forward_edit_file")
           forward_edit_host=$(jq -r '.target.host' "$forward_edit_file")
           forward_edit_target=$(jq -r '.target.port' "$forward_edit_file")
           forward_edit_protocol=$(jq -r 'if (.protocols | length) == 2 then "both" else .protocols[0] end' "$forward_edit_file")
+          printf '新的监听地址（当前 %s，留空不修改）: ' "$forward_edit_address"; read -r forward_address
           printf '新的本机内部监听端口（当前 %s，留空不修改）: ' "$forward_edit_listen"; read -r forward_listen
           printf '新的目标域名或 IPv4（当前 %s，留空不修改）: ' "$forward_edit_host"; read -r forward_host
           printf '新的目标端口（当前 %s，留空不修改）: ' "$forward_edit_target"; read -r forward_target
           printf '新的协议 tcp/udp/both（当前 %s，留空不修改）: ' "$forward_edit_protocol"; read -r forward_protocol
           set -- "$menu_selected_forward"
           forward_edit_requested=0
+          if [ -n "$forward_address" ]; then set -- "$@" --listen-address "$forward_address"; forward_edit_requested=1; fi
           if [ -n "$forward_listen" ]; then set -- "$@" --listen-port "$forward_listen"; forward_edit_requested=1; fi
           if [ -n "$forward_host" ]; then set -- "$@" --target-host "$forward_host"; forward_edit_requested=1; fi
           if [ -n "$forward_target" ]; then set -- "$@" --target-port "$forward_target"; forward_edit_requested=1; fi

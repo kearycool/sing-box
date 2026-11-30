@@ -261,7 +261,7 @@ sb dns
 
 支持添加、查看、修改、启用、禁用、删除、删除全部、立即同步和状态检查。目标可以是 IPv4 或动态解析域名；管理器每 5 分钟重新解析一次，IP 发生变化时自动重建受管规则。DNS 临时失败时继续使用上一次有效 IP。
 
-现有规则可以直接修改本机端口、目标域名/IP、目标端口和协议，无需删除后重新创建。交互菜单选择“修改转发规则”后，留空的项目保持原值。
+现有规则可以直接修改监听地址、本机端口、目标域名/IP、目标端口和协议，无需删除后重新创建。交互菜单选择“修改转发规则”后，留空的项目保持原值。
 
 命令行示例：
 
@@ -287,14 +287,57 @@ sb forward delete game-forward
 sb forward delete-all --yes
 ```
 
+### IPv6 入口转发到 IPv4 / DDNS 落地
+
+```sh
+sb forward add \
+  --name v6-to-v4 \
+  --listen-address :: \
+  --listen-port 30009 \
+  --target-host exit.example.com \
+  --target-port 31009 \
+  --protocol both
+```
+
+`exit.example.com` 替换成落地 IPv4 或具有 **A 记录**的 DDNS 域名。此例接收
+`[中转机公网IPv6]:30009` 的 TCP/UDP，转交到落地 IPv4 的 `31009`。
+也可以用 `--listen-address` 指定本机实际存在的某个 IPv6。TCP-only 的 `::` 监听全部 IPv6，且设置 `ipv6only=1`。
+包含 UDP 时，为避免 sing-box 的 `::` 产生双栈监听，管理器会自动选择本机具体 IPv6 并保存到规则；
+优先公网 IPv6，NAT 主机可使用内部 ULA。检测失败则要求手动指定，不会偷偷开启 IPv4 入口。
+入口地址不能填写未分配给本机的 NAT 公网地址。
+
+- 不传 `--listen-address` 时仍为原来的 IPv4 行为；旧规则无需迁移。
+- IPv6 → IPv4 使用**用户态中继**：TCP 使用 socat，UDP 使用独立 sing-box direct 入站（保持每个客户端的 UDP 会话映射），不是 NAT64，也不额外加密。
+- IPv4 规则继续优先使用 iptables，不会因为添加 IPv6 规则全部改用 socat。
+- DDNS 在本机解析器/DNS TTL 生效后，每 5 分钟重新查询 A 记录；也可用 `sb forward sync` 立即刷新。
+  AAAA 记录不作为此功能的落地地址。首次解析失败会拒绝创建；临时解析失败保留上一次有效 IPv4。
+- A 记录未变时不重启运行中的中继；地址改变会重启对应中继，已有会话可能断开，需重连。
+- TCP、UDP 可选，`both` 同时启用；IPv6 UDP 会话空闲 2 分钟后释放，不会禁用 UDP。
+- 支持 systemd 和 Alpine OpenRC（`supervise-daemon`）。中继会开机自启，失败会尝试恢复原规则/服务。
+- 中转 VPS 必须具备 IPv6 入站和 IPv4 出站，客户端必须能访问该 IPv6。
+  需自行放行对应 TCP/UDP 防火墙、安全组及服务商端口映射；脚本不会修改服务商面板或清空防火墙。
+- 用户态中继不保留原客户端源 IP；落地看到中转机的 IPv4。为兼容旧规则，目前同协议的受管规则不复用同一监听端口，即便地址族不同。
+
+修改现有规则的监听地址：
+
+```sh
+sb forward change v6-to-v4 --listen-address ::1
+sb forward list
+sb forward status
+sb forward delete v6-to-v4
+```
+
+这里的 `::1` 仅用于本机回环测试，公网使用时应填本机公网 IPv6 或 `::`。
+在 `[17] 动态端口转发 → [1] 添加` 中，监听地址填 `::`，落地填 IPv4 / DDNS 域名即可。
+
 实现约束：
 
 - oth 表示同时转发 TCP 和 UDP。
-- 默认使用 iptables；若 Debian/Ubuntu 容器未获 CAP_NET_ADMIN，会自动改用开机自启的 socat 用户态中继。
+- IPv4 默认使用 iptables；若容器未获 CAP_NET_ADMIN，会自动改用开机自启的 socat 用户态中继。
 - 使用独立的 `SB_DNAT`、`SB_SNAT`、`SB_FORWARD` 链，不清空其他防火墙规则。
 - iptables 后端自动启用 `net.ipv4.ip_forward=1`，配置文件为 `/etc/sysctl.d/99-sb-forward.conf`。
-- Alpine 使用 OpenRC + crond；Debian/Ubuntu 使用 systemd timer。socat 回退后端目前需要 Debian/Ubuntu 的 systemd。
-- 配置保存在 `/etc/sing-box/forwards/`，并包含在备份、恢复和快照中。
+- Alpine 使用 OpenRC + crond；Debian/Ubuntu 使用 systemd timer。socat 中继同时支持 OpenRC 和 systemd。
+- 规则配置保存在 `/etc/sing-box/forwards/`，并包含在备份、恢复和快照中。IPv6 UDP 的派生运行配置在 `/etc/sing-box/forward-runtime/`，同步/恢复时自动重建。
 - 本功能只管理服务器内部端口转发；服务商 NAT 面板中的公网端口映射仍需单独配置。
 ## BBR
 
@@ -363,3 +406,25 @@ sb uninstall --purge --remove-core --yes
 - SOCKS5 身份认证不会加密流量。
 - 正式部署优先使用可信证书，不建议长期使用 `insecure=1`。
 - 以 root 运行脚本前，应先检查脚本和 Release 校验值。
+
+### 转发功能开发验证
+
+```sh
+sh tests/forward.sh
+sh tests/forward-socat.sh
+# 可选实际 TCP/UDP 回环测试；需 Python 3.9+、socat、sing-box 和本机 IPv6 回环。
+python3 tests/forward-ipv6-traffic.py
+```
+
+实际流量测试只绑定 `::1` / `127.0.0.1` 和临时端口，不安装系统服务；
+生产公网连通性仍需从另一台具有 IPv6 的机器测试。
+
+真实服务生命周期测试会创建唯一命名的临时服务（需要 root，建议在测试 VPS/隔离环境运行）：
+
+```sh
+python3 tests/forward-ipv6-services.py --platform systemd --run
+# Alpine 仅在专用 VM/容器或隔离 chroot 中运行：
+SB_TEST_ISOLATED_ALPINE=1 python3 tests/forward-ipv6-services.py --platform alpine --run
+```
+
+覆盖实际 TCP/UDP 回包、模拟 DDNS A 切换、DNS 失败缓存、占用端口失败回滚和临时服务清理。
