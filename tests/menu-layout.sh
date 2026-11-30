@@ -70,3 +70,77 @@ if grep -F '按 Enter 返回主菜单' "$forward_output" >/dev/null; then
 fi
 
 printf '%s\n' 'Interactive menu layout test passed.'
+
+# Exercise menu dispatch without installing packages, binding ports or changing rules.
+mkdir -p "$TEST_HOME/forwards"
+cat >>"$TEST_LIB/forward.sh" <<'EOF'
+command_forward() { printf '%s\n' "$*" >>"$FW_CALLS"; }
+EOF
+cat >"$TEST_BIN/ip" <<'EOF'
+#!/bin/sh
+case "$1" in
+  -4) echo '    inet 10.0.0.5/24 scope global eth0' ;;
+  -6) cat "$FW_ADDRS" ;;
+esac
+EOF
+chmod +x "$TEST_BIN/ip"
+cat >>"$TEST_LIB/forward.sh" <<'EOF'
+detect_egress_public_ipv6() { printf '%s' "${TEST_EGRESS:-}"; }
+EOF
+export TEST_EGRESS=2400:abcd::10
+export FW_CALLS="$TEST_ROOT/calls" FW_ADDRS="$TEST_ROOT/addresses"
+printf '%s\n' '    inet6 fd00::5/64 scope global' \
+  '    inet6 2001:db8::1/64 scope global tentative' \
+  '    inet6 2001:db8::8/64 scope global temporary' \
+  '    inet6 2001:db8::5/64 scope global' >"$FW_ADDRS"
+
+test_create() {
+  : >"$FW_CALLS"
+  printf '%s\n' 17 1 demo "$@" 32000 exit.example 33000 both 0 0 | run_menu >"$TEST_ROOT/pick" 2>&1
+}
+check_create() {
+  grep -Fx "add --listen-address $1 --listen-port 32000 --target-host exit.example --protocol both --name demo --target-port 33000" "$FW_CALLS" >/dev/null
+}
+test_create 1; check_create 0.0.0.0
+grep -F '10.0.0.5' "$TEST_ROOT/pick" >/dev/null
+test_create ''; check_create 0.0.0.0
+test_create 2; check_create 2001:db8::5
+printf '%s\n' '    inet6 fd00::5/64 scope global' >"$FW_ADDRS"
+test_nat() {
+  : >"$FW_CALLS"
+  printf '%s\n' 17 1 demo "$1" 32000 "$2" "$3" exit.example 33000 both 0 0 | run_menu >"$TEST_ROOT/pick" 2>&1
+}
+test_nat 2 '' ''
+grep -Fx 'add --listen-address fd00::5 --listen-port 32000 --target-host exit.example --protocol both --name demo --target-port 33000 --public-address 2400:abcd::10 --public-port 32000' "$FW_CALLS" >/dev/null
+test_nat 4 2400:abcd::20 32001
+grep -F -- '--public-address 2400:abcd::20 --public-port 32001' "$FW_CALLS" >/dev/null
+TEST_EGRESS=fd00::7 test_nat 2 2400:abcd::30 32002
+grep -F '未探测到公网 IPv6' "$TEST_ROOT/pick" >/dev/null
+grep -F -- '--public-address 2400:abcd::30 --public-port 32002' "$FW_CALLS" >/dev/null
+: >"$FW_CALLS"
+printf '%s\n' 17 1 demo 2 32000 fd00::5 0 0 0 | run_menu >"$TEST_ROOT/pick" 2>&1
+[ ! -s "$FW_CALLS" ]
+grep -F '不能使用内网地址' "$TEST_ROOT/pick" >/dev/null
+: >"$FW_ADDRS"
+: >"$FW_CALLS"
+printf '%s\n' 17 1 demo 2 0 0 0 | run_menu >"$TEST_ROOT/pick" 2>&1
+[ ! -s "$FW_CALLS" ]
+grep -F '未检测到可绑定的本机 IPv6' "$TEST_ROOT/pick" >/dev/null
+test_create 2 3 '[2001:db8::9]'; check_create 2001:db8::9
+printf '%s\n' '{"name":"demo","listen_address":"fd00::9","listen_port":32000,"target":{"host":"exit.example","port":33000},"protocols":["tcp","udp"]}' >"$TEST_HOME/forwards/demo.json"
+: >"$FW_CALLS"
+printf '%s\n' 17 3 1 '' '' '' '' '' 0 0 | run_menu >/dev/null
+[ ! -s "$FW_CALLS" ]
+printf '%s\n' 17 3 1 1 '' '' '' '' 0 0 | run_menu >/dev/null
+grep -Fx 'change demo --listen-address 0.0.0.0' "$FW_CALLS" >/dev/null
+printf '%s\n' 'Forward family selection: defaults, IPv4, IPv6, ULA, manual, cancel and edit passed.'
+
+jq '.public={address:"2400:abcd::20",port:32001}' "$TEST_HOME/forwards/demo.json" >"$TEST_ROOT/mapped.json"
+mv "$TEST_ROOT/mapped.json" "$TEST_HOME/forwards/demo.json"
+printf '%s\n' '    inet6 fd00::9/64 scope global' >"$FW_ADDRS"
+: >"$FW_CALLS"
+printf '%s\n' 17 3 1 2 '' '' '' '' '' '' 0 0 | run_menu >/dev/null
+grep -Fx 'change demo --listen-address fd00::9 --public-address 2400:abcd::20 --public-port 32001' "$FW_CALLS" >/dev/null
+: >"$FW_CALLS"
+printf '%s\n' 17 3 1 1 '' '' '' '' 0 0 | run_menu >/dev/null
+grep -Fx 'change demo --listen-address 0.0.0.0 --clear-public' "$FW_CALLS" >/dev/null

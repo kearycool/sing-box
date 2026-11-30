@@ -20,7 +20,7 @@ LIB_DIR=${SB_LIB_DIR:-/usr/local/lib/sb-manager}
 . "$LIB_DIR/migrate.sh"
 . "$LIB_DIR/forward.sh"
 
-VERSION=3.3.24
+VERSION=3.3.25
 
 ui_interactive_terminal() {
   [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]
@@ -166,6 +166,8 @@ Port forwarding:
   sb forward change NAME [--listen-address ADDRESS] [--listen-port PORT]
                          [--target-host IPv4_OR_DDNS]
                          [--target-port PORT] [--protocol tcp|udp|both]
+  NAT mapping metadata (add/change): --public-address IPv6 [--public-port PORT]
+  Remove saved mapping: sb forward change NAME --clear-public
   sb forward list | sync | enable NAME | disable NAME | delete NAME
   sb forward delete-all [--yes]
   sb ipv6 [detect|check]
@@ -777,6 +779,80 @@ interactive_select_forward() {
   [ -n "$menu_selected_forward" ] || { warn '规则序号不存在'; return 1; }
 }
 
+# Result in forward_address; empty means keep the saved value when editing.
+interactive_forward_address() {
+  forward_address=; forward_nat=0; forward_public=; forward_external=
+  while :; do
+    printf '%s\n' '[1] IPv4 转发（所有本机 IPv4）' '[2] IPv6 转发（自动检测本机 IPv6）' '[3] 手动指定监听地址' '[4] NAT IPv6（指定服务商公网入口）' '[0] 返回'
+    if [ -n "${1:-}" ]; then
+      printf '请选择入口（当前 %s，回车保留）: ' "$1"
+    else
+      printf '请选择入口 [1-4]（回车选 IPv4）: '
+    fi
+    IFS= read -r fw_pick || return 1
+    case "$fw_pick" in
+      '') [ -z "${1:-}" ] || return 0; fw_pick=1 ;;
+      0) return 1 ;;
+    esac
+    case "$fw_pick" in
+      1)
+        fw_detected=$(forward_local_address 4)
+        forward_address=0.0.0.0
+        printf 'IPv4 监听：所有本机 IPv4（0.0.0.0）；检测到的本机地址：%s\n' "${fw_detected:-未检测到}"
+        return 0 ;;
+      2|4)
+        fw_detected=$(forward_local_address 6)
+        if [ -n "$fw_detected" ] && is_ipv6 "$fw_detected"; then
+          forward_address=$fw_detected
+          case "$forward_address:$fw_pick" in [fF][cCdD]*|*:4) forward_nat=1 ;; esac
+          printf 'IPv6 监听：%s\n' "$forward_address"
+          return 0
+        fi
+        warn '未检测到可绑定的本机 IPv6。可选 3 指定地址，或选 0 返回。' ;;
+      3)
+        printf '本机 IPv6 或 0.0.0.0（回车重新选择）: '
+        IFS= read -r fw_input || return 1
+        [ -n "$fw_input" ] || continue
+        fw_input=$(forward_normalize_listen "$fw_input")
+        if forward_validate_listen "$fw_input"; then
+          forward_address=$fw_input
+          case "$forward_address" in [fF][cCdD]*) forward_nat=1 ;; esac
+          return 0
+        fi
+        warn '监听地址无效，请重新选择。' ;;
+      *) warn '请输入 1、2、3、4 或 0。' ;;
+    esac
+  done
+}
+
+interactive_forward_mapping() {
+  [ "$forward_nat" = 1 ] || return 0
+  fw_candidate=$(detect_egress_public_ipv6 || true)
+  if ! forward_public_v6 "$fw_candidate"; then fw_candidate=; fi
+  if [ -n "$fw_candidate" ]; then
+    printf '探测到出口 IPv6：%s（仅候选，请与面板 IPv6 入口核对）。\n' "$fw_candidate"
+  else
+    say '未探测到公网 IPv6；请使用服务商面板的 IPv6 入口。'
+  fi
+  fw_default_public=${2:-$fw_candidate}
+  while :; do
+    printf '面板公网 IPv6（默认 %s，0 返回）: ' "${fw_default_public:-无，请填写}"
+    IFS= read -r fw_reply || return 1
+    [ "$fw_reply" != 0 ] || return 1
+    forward_public=$(forward_normalize_listen "${fw_reply:-$fw_default_public}")
+    forward_public_v6 "$forward_public" && break
+    warn '请填写公网 IPv6，不能使用内网地址。'
+  done
+  while :; do
+    printf '面板外部端口（默认 %s，0 返回）: ' "${3:-$1}"
+    IFS= read -r fw_reply || return 1
+    [ "$fw_reply" != 0 ] || return 1
+    forward_external=${fw_reply:-${3:-$1}}
+    validate_port "$forward_external" && break
+    warn '端口范围为 1–65535。'
+  done
+}
+
 interactive_forward_menu() {
   while :; do
     ui_forward_menu_view
@@ -785,14 +861,16 @@ interactive_forward_menu() {
     case "$forward_choice" in
       1)
         printf '规则名称（留空自动生成）: '; read -r forward_name
-        printf '监听地址（回车 IPv4 0.0.0.0；IPv6 输入 :: 或本机 IPv6）: '; read -r forward_address
+        interactive_forward_address || continue
         printf '本机内部监听端口: '; read -r forward_listen
+        interactive_forward_mapping "$forward_listen" || continue
         printf '落地 IPv4 或 DDNS 域名（A 记录）: '; read -r forward_host
         printf '目标端口（留空与本机端口相同）: '; read -r forward_target
         printf '协议 tcp/udp/both（留空默认 both）: '; read -r forward_protocol
         set -- --listen-address "${forward_address:-0.0.0.0}" --listen-port "$forward_listen" --target-host "$forward_host" --protocol "${forward_protocol:-both}"
         [ -z "$forward_name" ] || set -- "$@" --name "$forward_name"
         [ -z "$forward_target" ] || set -- "$@" --target-port "$forward_target"
+        [ -z "$forward_public" ] || set -- "$@" --public-address "$forward_public" --public-port "$forward_external"
         command_forward add "$@"
         ;;
       2) command_forward list ;;
@@ -804,8 +882,10 @@ interactive_forward_menu() {
           forward_edit_host=$(jq -r '.target.host' "$forward_edit_file")
           forward_edit_target=$(jq -r '.target.port' "$forward_edit_file")
           forward_edit_protocol=$(jq -r 'if (.protocols | length) == 2 then "both" else .protocols[0] end' "$forward_edit_file")
-          printf '新的监听地址（当前 %s，留空不修改）: ' "$forward_edit_address"; read -r forward_address
+          interactive_forward_address "$forward_edit_address" || continue
           printf '新的本机内部监听端口（当前 %s，留空不修改）: ' "$forward_edit_listen"; read -r forward_listen
+          interactive_forward_mapping "${forward_listen:-$forward_edit_listen}" \
+            "$(jq -r '.public.address // empty' "$forward_edit_file")" "$(jq -r '.public.port // empty' "$forward_edit_file")" || continue
           printf '新的目标域名或 IPv4（当前 %s，留空不修改）: ' "$forward_edit_host"; read -r forward_host
           printf '新的目标端口（当前 %s，留空不修改）: ' "$forward_edit_target"; read -r forward_target
           printf '新的协议 tcp/udp/both（当前 %s，留空不修改）: ' "$forward_edit_protocol"; read -r forward_protocol
@@ -816,6 +896,11 @@ interactive_forward_menu() {
           if [ -n "$forward_host" ]; then set -- "$@" --target-host "$forward_host"; forward_edit_requested=1; fi
           if [ -n "$forward_target" ]; then set -- "$@" --target-port "$forward_target"; forward_edit_requested=1; fi
           if [ -n "$forward_protocol" ]; then set -- "$@" --protocol "$forward_protocol"; forward_edit_requested=1; fi
+          if [ -n "$forward_public" ]; then
+            set -- "$@" --public-address "$forward_public" --public-port "$forward_external"
+          elif [ -n "$forward_address" ] && jq -e '.public.address' "$forward_edit_file" >/dev/null; then
+            set -- "$@" --clear-public
+          fi
           if [ "$forward_edit_requested" -eq 1 ]; then command_forward change "$@"; else info '未修改转发规则'; fi
         fi
         ;;
