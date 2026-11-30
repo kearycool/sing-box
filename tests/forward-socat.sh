@@ -83,3 +83,5 @@ command_forward_delete relay-test >/dev/null
 [ ! -f "$SB_FORWARD_SYSTEMD_DIR/$unit_udp" ]
 
 printf 'socat forwarding fallback test passed.\n'
+
+sh "$REPO_DIR/tests/forward-ipv6.sh"
