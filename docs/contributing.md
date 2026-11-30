@@ -40,7 +40,9 @@ npm run docs:preview
 
 ## 部署到 GitHub Pages
 
-**目前提供的是可部署配置；添加文件或本地构建成功不代表网站已经上线。**
+本仓库文档已部署在 **[kukumi1.github.io/sing-box](https://kukumi1.github.io/sing-box/)**，并启用 `DOCS_PAGES_ENABLED=true`，后续合并到 `main` 的文档变更会自动发布。
+
+以下步骤适用于首次启用、重新部署或自己的 fork。添加配置或本地构建成功，不等于你自己的站点已经上线。
 
 仓库所有者按以下顺序启用：
 
@@ -49,7 +51,7 @@ npm run docs:preview
 3. 打开 **Actions → Documentation → Run workflow**，选择 `main`，勾选 **Deploy to GitHub Pages** 后运行。
 4. 等 `deploy` 作业成功，再使用作业输出的网页地址。默认部署目标是 `https://kukumi1.github.io/sing-box/`。
 
-希望以后文档合并后自动部署，可在 **Settings → Secrets and variables → Actions → Variables** 新建仓库变量 `DOCS_PAGES_ENABLED`，值填 `true`。未设置此变量时，普通推送与 PR 只做校验构建，不会触发 Pages 部署。
+如需配置自动部署，可在 **Settings → Secrets and variables → Actions → Variables** 新建仓库变量 `DOCS_PAGES_ENABLED`，值填 `true`。未设置此变量时，普通推送与 PR 只做校验构建，不会触发 Pages 部署。
 
 fork 或重命名仓库时，先修改 `docs/.vitepress/config.mts` 的 `base`（当前 `/sing-box/`），以及其中的 GitHub 编辑/仓库链接。自定义域名需要另外配置 DNS 与 Pages；不要直接沿用项目路径。
 

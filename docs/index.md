@@ -32,6 +32,6 @@
 
 ## 项目与帮助
 
-[源代码](https://github.com/kukumi1/sing-box) · [下载与发布记录](https://github.com/kukumi1/sing-box/releases) · [反馈问题](https://github.com/kukumi1/sing-box/issues)
+[在线文档](https://kukumi1.github.io/sing-box/) · [源代码](https://github.com/kukumi1/sing-box) · [下载与发布记录](https://github.com/kukumi1/sing-box/releases) · [反馈问题](https://github.com/kukumi1/sing-box/issues)
 
 项目采用 clean-room 实现，借鉴 `233boy/sing-box` 的管理体验，没有复制其 GPL 源代码。本仓库使用 MIT License。
