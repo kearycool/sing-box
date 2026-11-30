@@ -122,8 +122,17 @@ run_platform() (
   if (command_forward_add --listen-address :: --listen-port 30100 --target-host unavailable.example) >/dev/null 2>&1; then exit 1; fi
   [ ! -f "$SB_FORWARD_DIR/forward-30100.json" ]
 
-  command_forward_add --name wildcard --listen-address :: --listen-port 30105 --target-host 198.51.100.42 --protocol both >/dev/null
+  command_forward_add --name wildcard --listen-address :: --listen-port 30105 --target-host 198.51.100.42 --protocol both --public-address 2400:abcd::11 >/dev/null
+  jq -e '.public == {address:"2400:abcd::11",port:30105}' "$SB_FORWARD_DIR/wildcard.json" >/dev/null
   [ "$(jq -r '.listen_address' "$SB_FORWARD_DIR/wildcard.json")" = 2001:db8::55 ]
+  command_forward_change wildcard --listen-address fd00::5 --public-address 2400:abcd::10 --public-port 30110 >/dev/null
+  jq -e '.public == {address:"2400:abcd::10",port:30110} and .listen_address=="fd00::5" and .listen_port==30105' "$SB_FORWARD_DIR/wildcard.json" >/dev/null
+  command_forward_list | grep -Fq '[2400:abcd::10]:30110'
+  command_forward_change wildcard --target-port 32005 >/dev/null
+  jq -e '.public.port == 30110 and .target.port == 32005' "$SB_FORWARD_DIR/wildcard.json" >/dev/null
+  if (command_forward_change wildcard --public-address fd00::6) >/dev/null 2>&1; then exit 1; fi
+  command_forward_change wildcard --clear-public >/dev/null
+  jq -e 'has("public") | not' "$SB_FORWARD_DIR/wildcard.json" >/dev/null
   command_forward_delete wildcard >/dev/null
 
   FW_BUSYBOX_DNS=1 command_forward_add --name ipv6-ddns --listen-address '[::1]' --listen-port 30101 --target-host target.example --target-port 30201 --protocol both >/dev/null

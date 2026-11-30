@@ -142,15 +142,30 @@ forward_validate_listen() {
   case "$fw_address_tail" in *::*) return 1 ;; esac
 }
 
+# Inspect interface addresses, not an external IP echo: a NAT egress address
+# is not necessarily assigned locally and cannot be used for bind().
+forward_local_address() {
+  case "$1" in 4) fw_inet=inet ;; 6) fw_inet=inet6 ;; *) return 1 ;; esac
+  ip "-$1" addr show scope global 2>/dev/null | awk -v family="$fw_inet" '
+    /(^|[[:space:]])(tentative|dadfailed|deprecated)([[:space:]]|$)/ { next }
+    {
+      for (i=1; i<NF; i++) if ($i == family) {
+        split($(i+1), a, "/")
+        if (family == "inet") { best=a[1]; exit }
+        addr=tolower(a[1])
+        if (addr ~ /^[23]/) {
+          if ($0 !~ /[[:space:]]temporary([[:space:]]|$)/) { best=a[1]; exit }
+          if (!temporary) temporary=a[1]
+        } else if (!ula && addr ~ /^f[cd]/) ula=a[1]
+      }
+    }
+    END { if (best) print best; else if (temporary) print temporary; else if (ula) print ula }'
+}
+
 forward_effective_listen() {
   fw_effective_address=$1
   if [ "$fw_effective_address" = :: ] && [ "$2" != tcp ]; then
-    fw_effective_address=$(detect_public_ipv6 || true)
-    if [ -z "$fw_effective_address" ]; then
-      # NAT hosts may only have a ULA internally; it is valid for the local bind.
-      fw_effective_address=$(ip -6 addr show scope global 2>/dev/null \
-        | awk '/inet6/ && !/tentative|dadfailed|deprecated/ { split($2,a,"/"); print a[1]; exit }')
-    fi
+    fw_effective_address=$(forward_local_address 6)
     [ -n "$fw_effective_address" ] && forward_validate_listen "$fw_effective_address" || {
       warn 'UDP 转发需要本机具体 IPv6；自动检测失败，请用 --listen-address 手动指定'
       return 1
@@ -158,6 +173,20 @@ forward_effective_listen() {
     warn "UDP 中继为避免双栈监听，将 :: 解析为本机 IPv6: $fw_effective_address"
   fi
   printf '%s\n' "$fw_effective_address"
+}
+
+# The provider endpoint is display metadata, never a local bind or a relay target.
+forward_public_v6() {
+  case "$1" in
+    *[!0-9a-fA-F:]*|2001:[dD][bB]8:*|2001:0[dD][bB]8:*) return 1 ;;
+    [23]???:*) forward_validate_listen "$1" ;;
+    *) return 1 ;;
+  esac
+}
+
+forward_validate_mapping() {
+  if [ -z "$2" ] && [ -z "$3" ]; then return 0; fi
+  is_ipv6 "$1" && forward_public_v6 "$2" && validate_port "$3"
 }
 
 forward_validate_target() {
@@ -741,9 +770,11 @@ command_forward_sync() {
 }
 
 command_forward_add() {
-  fw_name=; fw_listen=; fw_host=; fw_target=; fw_protocol=both; fw_listen_address=0.0.0.0
+  fw_name=; fw_listen=; fw_host=; fw_target=; fw_protocol=both; fw_listen_address=0.0.0.0; fw_public=; fw_external=
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      --public-address) [ "$#" -ge 2 ] || die '--public-address 需要参数'; fw_public=$(forward_normalize_listen "$2"); shift 2 ;;
+      --public-port) [ "$#" -ge 2 ] || die '--public-port 需要参数'; fw_external=$2; shift 2 ;;
       --listen-address) [ "$#" -ge 2 ] || die '--listen-address 需要参数'; fw_listen_address=$(forward_normalize_listen "$2"); shift 2 ;;
       --name) [ "$#" -ge 2 ] || die '--name 需要参数'; fw_name=$2; shift 2 ;;
       --listen-port|--port) [ "$#" -ge 2 ] || die '--listen-port 需要参数'; fw_listen=$2; shift 2 ;;
@@ -764,6 +795,8 @@ command_forward_add() {
   forward_validate_listen "$fw_listen_address" || die '监听地址必须是 0.0.0.0 或 IPv6'
   fw_protocols=$(forward_protocols_json "$fw_protocol") || die '协议必须是 tcp、udp 或 both'
   fw_listen_address=$(forward_effective_listen "$fw_listen_address" "$fw_protocol") || return 1
+  if [ -n "$fw_public" ]; then fw_external=${fw_external:-$fw_listen}; fi
+  forward_validate_mapping "$fw_listen_address" "$fw_public" "$fw_external" || die 'IPv6 公网入口或外部端口无效'
   [ ! -f "$(forward_config_file "$fw_name")" ] || die "转发规则已存在: $fw_name"
   port_in_metadata "$fw_listen" '' && die "该端口已被 sing-box 节点使用: $fw_listen"
   for fw_check_protocol in $(printf '%s' "$fw_protocols" | jq -r '.[]'); do
@@ -772,12 +805,13 @@ command_forward_add() {
 
   install -d -m 0700 "$SB_FORWARD_DIR"
   fw_file=$(forward_config_file "$fw_name")
-  jq -n --arg name "$fw_name" --arg address "$fw_listen_address" --argjson listen "$fw_listen" --arg host "$fw_host" --argjson target "$fw_target" --argjson protocols "$fw_protocols" --arg now "$(timestamp)" \
-    '{schema:1,name:$name,enabled:true,listen_address:$address,listen_port:$listen,target:{host:$host,port:$target},protocols:$protocols,resolved_ip:"",created_at:$now,updated_at:$now}' >"$fw_file"
+  jq -n --arg public "$fw_public" --arg external "$fw_external" --arg name "$fw_name" --arg address "$fw_listen_address" --argjson listen "$fw_listen" --arg host "$fw_host" --argjson target "$fw_target" --argjson protocols "$fw_protocols" --arg now "$(timestamp)" \
+    '{schema:1,name:$name,enabled:true,listen_address:$address,listen_port:$listen,target:{host:$host,port:$target},protocols:$protocols,resolved_ip:"",created_at:$now,updated_at:$now} | if $public != "" then .public={address:$public,port:($external|tonumber)} else . end' >"$fw_file"
   chmod 0600 "$fw_file"
   if ! command_forward_sync; then rm -f "$fw_file"; return 1; fi
   forward_install_scheduler
   info "端口转发已添加: $fw_name"
+  if [ -n "$fw_public" ]; then say "公网入口（未外测）：[$fw_public]:$fw_external"; fi
 }
 
 command_forward_change() {
@@ -792,9 +826,14 @@ command_forward_change() {
   fw_change_host=$(jq -r '.target.host' "$fw_change_file")
   fw_change_target=$(jq -r '.target.port' "$fw_change_file")
   fw_change_protocol=$(jq -r 'if (.protocols | length) == 2 then "both" else .protocols[0] end' "$fw_change_file")
+  fw_change_public=$(jq -r '.public.address // empty' "$fw_change_file")
+  fw_change_external=$(jq -r '.public.port // empty' "$fw_change_file")
   fw_change_requested=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      --public-address) [ "$#" -ge 2 ] || die '--public-address 需要参数'; fw_change_public=$(forward_normalize_listen "$2"); fw_change_requested=1; shift 2 ;;
+      --public-port) [ "$#" -ge 2 ] || die '--public-port 需要参数'; fw_change_external=$2; fw_change_requested=1; shift 2 ;;
+      --clear-public) fw_change_public=; fw_change_external=; fw_change_requested=1; shift ;;
       --listen-address) [ "$#" -ge 2 ] || die '--listen-address 需要参数'; fw_change_address=$(forward_normalize_listen "$2"); fw_change_requested=1; shift 2 ;;
       --listen-port|--port) [ "$#" -ge 2 ] || die '--listen-port 需要参数'; fw_change_listen=$2; fw_change_requested=1; shift 2 ;;
       --target-host) [ "$#" -ge 2 ] || die '--target-host 需要参数'; fw_change_host=$2; fw_change_requested=1; shift 2 ;;
@@ -810,6 +849,8 @@ command_forward_change() {
   forward_validate_listen "$fw_change_address" || die '监听地址必须是 0.0.0.0 或 IPv6'
   fw_change_protocols=$(forward_protocols_json "$fw_change_protocol") || die '协议必须是 tcp、udp 或 both'
   fw_change_address=$(forward_effective_listen "$fw_change_address" "$fw_change_protocol") || return 1
+  if [ -n "$fw_change_public" ]; then fw_change_external=${fw_change_external:-$fw_change_listen}; fi
+  forward_validate_mapping "$fw_change_address" "$fw_change_public" "$fw_change_external" || die 'IPv6 公网入口或外部端口无效'
   port_in_metadata "$fw_change_listen" '' && die "该端口已被 sing-box 节点使用: $fw_change_listen"
   for fw_change_check_protocol in $(printf '%s' "$fw_change_protocols" | jq -r '.[]'); do
     forward_port_conflicts "$fw_change_listen" "$fw_change_check_protocol" "$fw_change_name" && die "该端口和协议已有转发规则: $fw_change_listen/$fw_change_check_protocol"
@@ -819,8 +860,9 @@ command_forward_change() {
   fw_change_candidate=$(mktemp "$SB_FORWARD_DIR/.${fw_change_name}.edit.XXXXXX")
   fw_change_backup=$(mktemp /tmp/sb-forward-change.XXXXXX)
   cp "$fw_change_file" "$fw_change_backup"
-  jq --arg address "$fw_change_address" --argjson listen "$fw_change_listen" --arg host "$fw_change_host" --argjson target "$fw_change_target" --argjson protocols "$fw_change_protocols" --arg updated "$(timestamp)" '
+  jq --arg public "$fw_change_public" --arg external "$fw_change_external" --arg address "$fw_change_address" --argjson listen "$fw_change_listen" --arg host "$fw_change_host" --argjson target "$fw_change_target" --argjson protocols "$fw_change_protocols" --arg updated "$(timestamp)" '
       (if .target.host == $host then . else .resolved_ip = "" end)
+      | (if $public != "" then .public={address:$public,port:($external|tonumber)} else del(.public) end)
       | .listen_address = $address
       | .listen_port = $listen
       | .target.host = $host
@@ -871,6 +913,8 @@ command_forward_list() {
     fw_target=$(jq -r '.target.host+":"+(.target.port|tostring)' "$fw_file")
     fw_enabled=$(jq -r 'if .enabled == false then "禁用" else "启用" end' "$fw_file")
     printf '%-4s %-20s %-8s %-24s %-22s %-8s\n' "$fw_index" "$fw_name" "$fw_protocol" "$fw_listen" "$fw_target" "$fw_enabled"
+    fw_entry=$(jq -r 'if .public.address then "[\(.public.address)]:\(.public.port)" else empty end' "$fw_file")
+    if [ -n "$fw_entry" ]; then printf '     公网入口（未外测）：%s\n' "$fw_entry"; fi
     fw_index=$((fw_index + 1))
   done
 }
