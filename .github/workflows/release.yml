@@ -16,7 +16,7 @@ jobs:
       - name: Build archive
         run: |
           mkdir "sb-manager-${GITHUB_REF_NAME}"
-          cp -R install.sh sb lib tests README.md .gitattributes .gitignore "sb-manager-${GITHUB_REF_NAME}/"
+          cp -R install.sh sb lib tests docs README.md LICENSE .gitattributes .gitignore "sb-manager-${GITHUB_REF_NAME}/"
           tar -czf sb-manager.tar.gz "sb-manager-${GITHUB_REF_NAME}"
           sha256sum sb-manager.tar.gz > sb-manager.tar.gz.sha256
       - name: Create GitHub release
