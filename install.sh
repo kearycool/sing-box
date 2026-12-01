@@ -58,7 +58,7 @@ bootstrap_if_needed() {
 
   bootstrap_root=$(mktemp -d /tmp/sb-bootstrap.XXXXXX)
   trap 'rm -rf "$bootstrap_root"' EXIT HUP INT TERM
-  bootstrap_base=https://github.com/kukumi1/sing-box/releases/latest/download
+  bootstrap_base=https://github.com/kearycool/sing-box/releases/latest/download
 
   printf '==> Downloading the latest verified sb manager release\n'
   bootstrap_download_parallel \
@@ -216,7 +216,7 @@ install_sing_box_binary() {
     *) die "unsupported CPU architecture: $(uname -m)" ;;
   esac
 
-  release_json=$(curl -fsSL --retry 3 --connect-timeout 15 https://api.github.com/repos/SagerNet/sing-box/releases/latest)
+  release_json=$(curl -fsSL --retry 3 --connect-timeout 15 https://api.github.com/repos/kearycool/sing-box/releases/latest)
   release_tag=$(printf '%s' "$release_json" | jq -r '.tag_name // empty')
   [ -n "$release_tag" ] || die 'cannot determine the latest sing-box release'
   release_version=${release_tag#v}
