@@ -2,18 +2,18 @@
 
 面向普通 VPS 与 NAT 服务器的轻量管理器：用一个 `sb` 命令管理节点、IPv6 入口、端口转发和日常维护。
 
-[![Release](https://img.shields.io/github/v/release/kukumi1/sing-box)](https://github.com/kukumi1/sing-box/releases)
-[![Tests](https://github.com/kukumi1/sing-box/actions/workflows/test.yml/badge.svg)](https://github.com/kukumi1/sing-box/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/kearycool/sing-box)](https://github.com/kearycool/sing-box/releases)
+[![Tests](https://github.com/kearycool/sing-box/actions/workflows/test.yml/badge.svg)](https://github.com/kearycool/sing-box/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[在线文档](https://kukumi1.github.io/sing-box/) · [快速开始](https://kukumi1.github.io/sing-box/guide/getting-started) · [仓库文档](docs/index.md) · [版本发布](https://github.com/kukumi1/sing-box/releases) · [问题反馈](https://github.com/kukumi1/sing-box/issues)
+[在线文档](https://kearycool.github.io/sing-box/) · [快速开始](https://kearycool.github.io/sing-box/guide/getting-started) · [仓库文档](docs/index.md) · [版本发布](https://github.com/kearycool/sing-box/releases) · [问题反馈](https://github.com/kearycool/sing-box/issues)
 
 ## 一键安装
 
 在 VPS 的 root 终端执行（需要 `bash`、`wget`）：
 
 ```sh
-bash <(wget -qO- https://raw.githubusercontent.com/kukumi1/sing-box/main/install.sh)
+bash <(wget -qO- https://raw.githubusercontent.com/kearycool/sing-box/main/install.sh)
 ```
 
 Alpine 未安装 Bash 时，先执行：
@@ -66,7 +66,7 @@ Trojan 的 TLS / HTTP 传输使用 `trojan` 配合参数配置，不是独立的
 | [运维维护](docs/guide/maintenance.md) | 服务、更新、备份、回滚、迁移与卸载 |
 | [故障排查](docs/guide/troubleshooting.md) | 启动失败、端口冲突、IPv6 不通、锁与二维码 |
 
-完整文档站：**[kukumi1.github.io/sing-box](https://kukumi1.github.io/sing-box/)**，支持中文搜索、分类侧边栏和深浅色切换。以上分类链接保留仓库 Markdown 版本，便于离线阅读；站点维护与部署见 [维护文档站](docs/contributing.md)。
+完整文档站：**[kearycool.github.io/sing-box](https://kearycool.github.io/sing-box/)**，支持中文搜索、分类侧边栏和深浅色切换。以上分类链接保留仓库 Markdown 版本，便于离线阅读；站点维护与部署见 [维护文档站](docs/contributing.md)。
 
 ## 使用边界
 
