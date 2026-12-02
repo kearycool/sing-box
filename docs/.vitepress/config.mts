@@ -14,7 +14,7 @@ export default defineConfig({
       { text: '文档导航', link: '/' },
       { text: '快速开始', link: '/guide/getting-started' },
       { text: 'IPv6 / NAT', link: '/guide/ipv6-nat' },
-      { text: '发布记录', link: 'https://github.com/kukumi1/sing-box/releases' }
+      { text: '发布记录', link: 'https://github.com/kearycool/sing-box/releases' }
     ],
     sidebar: [
       { text: '开始使用', items: [
@@ -67,10 +67,10 @@ export default defineConfig({
     returnToTopLabel: '返回顶部',
     lastUpdated: { text: '最后更新' },
     editLink: {
-      pattern: 'https://github.com/kukumi1/sing-box/edit/main/docs/:path',
+      pattern: 'https://github.com/kearycool/sing-box/edit/main/docs/:path',
       text: '在 GitHub 上编辑此页'
     },
-    socialLinks: [{ icon: 'github', link: 'https://github.com/kukumi1/sing-box' }],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/kearycool/sing-box' }],
     footer: { message: 'MIT License · 文档命令以仓库当前实现为准。' }
   }
 })
