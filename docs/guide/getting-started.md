@@ -16,20 +16,20 @@
 推荐交互安装（需要 Bash 和 wget）：
 
 ```sh
-bash <(wget -qO- https://raw.githubusercontent.com/kukumi1/sing-box/main/install.sh)
+bash <(wget -qO- https://raw.githubusercontent.com/kearycool/sing-box/main/install.sh)
 ```
 
 Alpine 没有 Bash 时：
 
 ```sh
 apk add --no-cache bash wget ca-certificates
-bash <(wget -qO- https://raw.githubusercontent.com/kukumi1/sing-box/main/install.sh)
+bash <(wget -qO- https://raw.githubusercontent.com/kearycool/sing-box/main/install.sh)
 ```
 
 也可用 curl：
 
 ```sh
-bash <(curl -fsSL https://raw.githubusercontent.com/kukumi1/sing-box/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/kearycool/sing-box/main/install.sh)
 ```
 
 脚本默认探测公网 IPv4，可直接回车使用，也可以手动填写 IP 或域名。随后从 GitHub Release 下载并校验完整安装包。可选二维码工具不应视为所有新机器都已预装，缺少时按实际提示处理。
@@ -41,19 +41,19 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kukumi1/sing-box/main/instal
 以下方式不提供同样的安装问答流程：
 
 ```sh
-wget -qO- https://raw.githubusercontent.com/kukumi1/sing-box/main/install.sh | sh
+wget -qO- https://raw.githubusercontent.com/kearycool/sing-box/main/install.sh | sh
 ```
 
 自动探测失败时，显式指定真实 IP 或域名：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kukumi1/sing-box/main/install.sh | sh -s -- --server-address proxy.example.com
+curl -fsSL https://raw.githubusercontent.com/kearycool/sing-box/main/install.sh | sh -s -- --server-address proxy.example.com
 ```
 
 `proxy.example.com` 是示例域名，必须替换。也可以下载源码后运行：
 
 ```sh
-git clone https://github.com/kukumi1/sing-box.git
+git clone https://github.com/kearycool/sing-box.git
 cd sing-box
 sh install.sh --server-address proxy.example.com
 ```
