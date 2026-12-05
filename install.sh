@@ -357,6 +357,21 @@ alpine_packages_for_missing() {
   printf '%s\n' "$package_list"
 }
 
+# version_ge A B：A >= B 时返回 0（按 major.minor.patch 逐段数值比较）
+version_ge() {
+  _vg_a=$1 _vg_b=$2 _vg_i=1
+  while [ "$_vg_i" -le 3 ]; do
+    _vg_av=$(printf '%s' "$_vg_a" | cut -d. -f"$_vg_i"); _vg_av=${_vg_av:-0}
+    _vg_bv=$(printf '%s' "$_vg_b" | cut -d. -f"$_vg_i"); _vg_bv=${_vg_bv:-0}
+    case "$_vg_av" in *[!0-9]*) _vg_av=0 ;; esac
+    case "$_vg_bv" in *[!0-9]*) _vg_bv=0 ;; esac
+    [ "$_vg_av" -gt "$_vg_bv" ] && return 0
+    [ "$_vg_av" -lt "$_vg_bv" ] && return 1
+    _vg_i=$((_vg_i + 1))
+  done
+  return 0
+}
+
 sing_box_version_supported() {
   [ -x /usr/bin/sing-box ] || return 1
   installed_core_version=$(/usr/bin/sing-box version 2>/dev/null | awk 'NR==1 {print $3; exit}')
@@ -367,7 +382,12 @@ sing_box_version_supported() {
   installed_core_major=${installed_core_version%%.*}
   installed_core_rest=${installed_core_version#*.}
   installed_core_minor=${installed_core_rest%%.*}
-  [ "$installed_core_major" -gt 1 ] || { [ "$installed_core_major" -eq 1 ] && [ "$installed_core_minor" -ge 12 ]; }
+  [ "$installed_core_major" -gt 1 ] || { [ "$installed_core_major" -eq 1 ] && [ "$installed_core_minor" -ge 12 ]; } || return 1
+  # 已装核心比仓库最新版旧，就不算“够用”，让安装流程去拉新核心。
+  # 查不到最新版时（断网/GitHub 不可达）按旧行为处理，不中断安装。
+  latest_core_version=$(curl -fsSL --retry 3 --connect-timeout 15 https://api.github.com/repos/kearycool/sing-box/releases/latest 2>/dev/null | jq -r '.tag_name // empty' | sed 's/^v//')
+  [ -n "$latest_core_version" ] || return 0
+  version_ge "$installed_core_version" "$latest_core_version"
 }
 
 ensure_sing_box_account() {
